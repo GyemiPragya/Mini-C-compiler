@@ -1,0 +1,15 @@
+# Compilation outputs
+minicc
+*.o
+a.out
+
+# Bison and Flex auto-generated files
+minicc.tab.c
+minicc.tab.h
+lex.yy.c
+
+# IDEs
+.vscode/
+
+# Test output strings
+output*.txt

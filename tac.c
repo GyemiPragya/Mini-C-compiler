@@ -71,6 +71,7 @@ void tac_print(TACList *tl) {
     printf("\n========== THREE ADDRESS CODE ==========\n");
     for (int i = 0; i < tl->count; i++) {
         TACInstr *ins = &tl->instrs[i];
+        if (strcmp(ins->op, "nop") == 0) continue;
 
         if (strcmp(ins->op, "label") == 0) {
             printf("%s:\n", ins->result);

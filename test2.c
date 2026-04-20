@@ -12,11 +12,13 @@ int main() {
     } else {
         result = x + 1;
     }
+    H =9;
 
     while (i < 3) {
         result = result + i;
-        i = i + 1;
+        i = i +- 1.
     }
+    
 
     return result;
 }

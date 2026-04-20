@@ -99,13 +99,14 @@ extern int yydebug;
 #if ! defined YYSTYPE && ! defined YYSTYPE_IS_DECLARED
 union YYSTYPE
 {
-#line 27 "minicc.y"
+#line 37 "minicc.y"
 
-    int    ival;
-    float  fval;
-    char  *sval;
+    int     ival;
+    float   fval;
+    char   *sval;
+    void   *pnode;
 
-#line 109 "minicc.tab.h"
+#line 110 "minicc.tab.h"
 
 };
 typedef union YYSTYPE YYSTYPE;

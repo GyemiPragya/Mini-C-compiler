@@ -74,6 +74,9 @@
 #include <string.h>
 #include "symbol_table.h"
 #include "tac.h"
+#include "parsetree.h"
+#include "optimizer.h"
+#include "codegen.h"
 
 SymbolTable symtab;
 TACList     taclist;
@@ -86,14 +89,21 @@ void        yyerror(const char *s);
 static char *new_temp(void);
 static char *new_label(void);
 
+PTNode *parse_tree_root = NULL;
+
 #define LABEL_STACK_SIZE 64
 static char *label_stack[LABEL_STACK_SIZE];
 static int   label_top = 0;
-
 static void push_label(const char *l) { label_stack[label_top++] = strdup(l); }
 static char *pop_label(void)          { return label_stack[--label_top]; }
 
-#line 97 "minicc.tab.c"
+#define PT_STACK_SIZE 256
+static PTNode *pt_stack[PT_STACK_SIZE];
+static int     pt_top = 0;
+static void pt_push(PTNode *n) { pt_stack[pt_top++] = n; }
+static PTNode *pt_pop(void)    { return pt_stack[--pt_top]; }
+
+#line 107 "minicc.tab.c"
 
 # ifndef YY_CAST
 #  ifdef __cplusplus
@@ -188,11 +198,13 @@ enum yysymbol_kind_t
   YYSYMBOL_64_8 = 64,                      /* $@8  */
   YYSYMBOL_for_init = 65,                  /* for_init  */
   YYSYMBOL_for_update = 66,                /* for_update  */
-  YYSYMBOL_return_stmt = 67,               /* return_stmt  */
-  YYSYMBOL_printf_stmt = 68,               /* printf_stmt  */
-  YYSYMBOL_scanf_stmt = 69,                /* scanf_stmt  */
-  YYSYMBOL_arg_list = 70,                  /* arg_list  */
-  YYSYMBOL_expr = 71                       /* expr  */
+  YYSYMBOL_block = 67,                     /* block  */
+  YYSYMBOL_68_9 = 68,                      /* $@9  */
+  YYSYMBOL_return_stmt = 69,               /* return_stmt  */
+  YYSYMBOL_printf_stmt = 70,               /* printf_stmt  */
+  YYSYMBOL_scanf_stmt = 71,                /* scanf_stmt  */
+  YYSYMBOL_arg_list = 72,                  /* arg_list  */
+  YYSYMBOL_expr = 73                       /* expr  */
 };
 typedef enum yysymbol_kind_t yysymbol_kind_t;
 
@@ -520,16 +532,16 @@ union yyalloc
 /* YYFINAL -- State number of the termination state.  */
 #define YYFINAL  10
 /* YYLAST -- Last index in YYTABLE.  */
-#define YYLAST   402
+#define YYLAST   313
 
 /* YYNTOKENS -- Number of terminals.  */
 #define YYNTOKENS  40
 /* YYNNTS -- Number of nonterminals.  */
-#define YYNNTS  32
+#define YYNNTS  34
 /* YYNRULES -- Number of rules.  */
-#define YYNRULES  74
+#define YYNRULES  76
 /* YYNSTATES -- Number of states.  */
-#define YYNSTATES  148
+#define YYNSTATES  144
 
 /* YYMAXUTOK -- Last valid token kind.  */
 #define YYMAXUTOK   294
@@ -582,14 +594,14 @@ static const yytype_int8 yytranslate[] =
 /* YYRLINE[YYN] -- Source line where rule number YYN was defined.  */
 static const yytype_int16 yyrline[] =
 {
-       0,    57,    57,    59,    59,    61,    61,    65,    64,    69,
-      69,    70,    70,    72,    81,    81,    81,    83,    83,    86,
-      87,    88,    89,    90,    91,    92,    93,    94,    95,    99,
-     106,   120,   139,   138,   150,   149,   166,   176,   182,   175,
-     200,   206,   215,   199,   231,   242,   252,   256,   266,   270,
-     271,   274,   275,   276,   276,   279,   280,   281,   282,   283,
-     284,   285,   286,   287,   288,   289,   290,   291,   292,   294,
-     295,   303,   304,   305,   306
+       0,    72,    72,    84,    85,    89,    90,    95,    94,   115,
+     115,   116,   116,   118,   127,   127,   127,   130,   131,   135,
+     136,   137,   138,   139,   140,   141,   142,   143,   144,   148,
+     157,   173,   190,   189,   210,   209,   226,   236,   242,   235,
+     263,   269,   279,   262,   300,   311,   321,   325,   335,   340,
+     339,   361,   367,   374,   375,   376,   376,   379,   380,   381,
+     382,   383,   384,   385,   386,   387,   388,   389,   390,   391,
+     392,   394,   395,   403,   404,   405,   406
 };
 #endif
 
@@ -615,7 +627,8 @@ static const char *const yytname[] =
   "param_list", "param", "decl_type", "stmt_list", "stmt", "decl_stmt",
   "assign_stmt", "if_stmt", "$@2", "else_part", "$@3", "while_stmt", "$@4",
   "$@5", "for_stmt", "$@6", "$@7", "$@8", "for_init", "for_update",
-  "return_stmt", "printf_stmt", "scanf_stmt", "arg_list", "expr", YY_NULLPTR
+  "block", "$@9", "return_stmt", "printf_stmt", "scanf_stmt", "arg_list",
+  "expr", YY_NULLPTR
 };
 
 static const char *
@@ -625,7 +638,7 @@ yysymbol_name (yysymbol_kind_t yysymbol)
 }
 #endif
 
-#define YYPACT_NINF (-117)
+#define YYPACT_NINF (-121)
 
 #define yypact_value_is_default(Yyn) \
   ((Yyn) == YYPACT_NINF)
@@ -639,21 +652,21 @@ yysymbol_name (yysymbol_kind_t yysymbol)
    STATE-NUM.  */
 static const yytype_int16 yypact[] =
 {
-      40,  -117,  -117,  -117,  -117,     1,    40,    24,  -117,  -117,
-    -117,  -117,   -26,    36,    -3,    34,  -117,    56,  -117,    36,
-    -117,    58,  -117,  -117,    82,  -117,  -117,  -117,    48,  -117,
-      41,  -117,    42,    75,    68,    70,   240,   240,   240,  -117,
-    -117,    98,  -117,  -117,  -117,  -117,  -117,  -117,  -117,  -117,
-    -117,    39,   240,   240,    73,     4,  -117,  -117,   255,   240,
-     240,  -117,  -117,   311,   -14,   240,   240,   240,   240,   240,
-     240,   240,   240,   240,   240,   240,   240,  -117,   269,   327,
-     240,    86,   104,    74,  -117,   -16,   359,    -9,  -117,   240,
-    -117,    -5,    -5,  -117,  -117,   154,   154,    33,    33,    33,
-      33,   119,   372,  -117,  -117,   343,   240,    90,  -117,    79,
-     240,    80,   283,    93,  -117,   359,   240,   240,  -117,   359,
-    -117,  -117,  -117,    95,   359,   297,   117,  -117,  -117,   123,
-     152,   136,  -117,  -117,  -117,   128,   118,   130,   240,  -117,
-    -117,   359,   142,   187,  -117,  -117,   222,  -117
+     298,  -121,  -121,  -121,  -121,     2,   298,     8,  -121,  -121,
+    -121,  -121,     4,     0,     1,     3,  -121,    34,  -121,     0,
+    -121,    21,  -121,  -121,    66,  -121,  -121,  -121,    35,  -121,
+      27,  -121,    28,   108,    44,    54,    59,    59,    59,  -121,
+    -121,    61,  -121,  -121,  -121,  -121,  -121,  -121,  -121,  -121,
+    -121,    -1,    59,    59,    55,    98,  -121,  -121,   136,    59,
+      59,  -121,  -121,   192,    20,    59,    59,    59,    59,    59,
+      59,    59,    59,    59,    59,    59,    59,  -121,   150,   208,
+      59,    67,    87,    57,  -121,   -33,   240,   -31,  -121,    59,
+    -121,    12,    12,  -121,  -121,   276,   276,   291,   291,   291,
+     291,   265,   253,  -121,  -121,   224,    59,    74,  -121,    63,
+      59,    64,   164,    70,  -121,   240,    59,    59,  -121,   240,
+    -121,  -121,  -121,    96,    70,   240,   178,  -121,  -121,  -121,
+    -121,  -121,   117,    70,   104,  -121,  -121,    93,    83,    59,
+    -121,   240,    70,  -121
 };
 
 /* YYDEFACT[STATE-NUM] -- Default reduction number in state STATE-NUM.
@@ -663,37 +676,37 @@ static const yytype_int8 yydefact[] =
 {
        0,    14,    15,    16,     6,     0,     2,     0,     4,     5,
        1,     3,     0,    10,     0,     9,    12,     0,     7,     0,
-      13,     0,    11,    18,     0,    71,    73,    72,    70,    74,
+      13,     0,    11,    18,     0,    73,    75,    74,    72,    76,
        0,    37,     0,     0,     0,     0,     0,     0,     0,     8,
       28,     0,    17,    19,    20,    21,    22,    23,    24,    25,
-      26,     0,     0,     0,     0,    46,    70,    50,     0,     0,
-       0,    68,    67,     0,     0,     0,     0,     0,     0,     0,
+      26,     0,     0,     0,     0,    46,    72,    52,     0,     0,
+       0,    70,    69,     0,     0,     0,     0,     0,     0,     0,
        0,     0,     0,     0,     0,     0,     0,    27,     0,     0,
-       0,     0,     0,     0,    49,     0,    54,     0,    69,     0,
-      29,    55,    56,    57,    58,    59,    60,    61,    62,    63,
-      64,    65,    66,    31,    32,     0,     0,     0,    40,     0,
-       0,     0,     0,     0,    38,    45,     0,     0,    51,    53,
-      52,    30,    18,     0,    44,     0,     0,    18,    41,    36,
-       0,    48,    34,    33,    39,     0,     0,     0,     0,    42,
-      18,    47,     0,     0,    18,    35,     0,    43
+       0,     0,     0,     0,    51,     0,    56,     0,    71,     0,
+      29,    57,    58,    59,    60,    61,    62,    63,    64,    65,
+      66,    67,    68,    31,    32,     0,     0,     0,    40,     0,
+       0,     0,     0,     0,    38,    45,     0,     0,    53,    55,
+      54,    30,    49,    36,     0,    44,     0,    18,    34,    33,
+      39,    41,     0,     0,    48,    50,    35,     0,     0,     0,
+      42,    47,     0,    43
 };
 
 /* YYPGOTO[NTERM-NUM].  */
-static const yytype_int16 yypgoto[] =
+static const yytype_int8 yypgoto[] =
 {
-    -117,  -117,  -117,  -117,   157,  -117,  -117,  -117,   159,     2,
-    -116,  -117,  -117,  -117,  -117,  -117,  -117,  -117,  -117,  -117,
-    -117,  -117,  -117,  -117,  -117,  -117,  -117,  -117,  -117,  -117,
-     111,   -33
+    -121,  -121,  -121,  -121,   124,  -121,  -121,  -121,   119,   -13,
+       9,  -121,  -121,  -121,  -121,  -121,  -121,  -121,  -121,  -121,
+    -121,  -121,  -121,  -121,  -121,  -121,  -121,  -120,  -121,  -121,
+    -121,  -121,    79,   -21
 };
 
 /* YYDEFGOTO[NTERM-NUM].  */
 static const yytype_uint8 yydefgoto[] =
 {
-       0,     5,     6,     7,     8,    21,    14,    15,    16,    41,
-      24,    42,    43,    44,    45,   113,   133,   137,    46,    54,
-     123,    47,   117,   131,   142,    83,   136,    48,    49,    50,
-      85,    51
+       0,     5,     6,     7,     8,    21,    14,    15,    16,     9,
+      24,    42,    43,    44,    45,   113,   129,   133,    46,    54,
+     124,    47,   117,   134,   142,    83,   138,   123,   127,    48,
+      49,    50,    85,    51
 };
 
 /* YYTABLE[YYPACT[STATE-NUM]] -- What to do in state STATE-NUM.  If
@@ -701,92 +714,74 @@ static const yytype_uint8 yydefgoto[] =
    number is the opposite.  If YYTABLE_NINF, syntax error.  */
 static const yytype_uint8 yytable[] =
 {
-      58,    10,     9,    61,    62,    63,   126,    13,     9,    89,
-      81,   130,     1,     2,     3,    17,    67,    68,   109,    78,
-      79,    17,   110,    90,   143,   111,    86,    86,   146,   110,
-      12,    18,    91,    92,    93,    94,    95,    96,    97,    98,
-      99,   100,   101,   102,     1,     2,     3,   105,     1,     2,
-       3,     4,    65,    66,    67,    68,   112,    82,    65,    66,
-      67,    68,    20,    69,    70,    71,    72,    73,    74,    75,
-      76,    52,    19,   115,    53,    55,    77,   119,    25,    26,
-      27,    56,    29,   124,   125,    25,    26,    27,    28,    29,
-       1,     2,     3,    23,    30,    36,    31,    32,    33,    34,
-      35,    59,    36,    60,    64,   141,    80,    37,    38,   106,
-     107,   108,    57,   116,    37,    38,   118,   120,    39,    40,
-      25,    26,    27,    28,    29,     1,     2,     3,   122,    30,
-     127,    31,    32,    33,    34,    35,   132,    36,    65,    66,
-      67,    68,   135,    69,    70,    71,    72,    73,    74,    37,
-      38,   138,   139,   129,    40,    25,    26,    27,    28,    29,
-       1,     2,     3,    11,    30,   140,    31,    32,    33,    34,
-      35,    87,    36,    65,    66,    67,    68,   144,    22,     0,
-      71,    72,    73,    74,    37,    38,     0,     0,   134,    40,
-      25,    26,    27,    28,    29,     1,     2,     3,     0,    30,
-       0,    31,    32,    33,    34,    35,     0,    36,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,    37,
-      38,     0,     0,   145,    40,    25,    26,    27,    28,    29,
-       1,     2,     3,     0,    30,     0,    31,    32,    33,    34,
-      35,     0,    36,    25,    26,    27,    56,    29,     0,     0,
-       0,     0,     0,     0,    37,    38,     0,     0,   147,    40,
-      36,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,    37,    38,    65,    66,    67,    68,     0,    69,
-      70,    71,    72,    73,    74,    75,    76,     0,    65,    66,
-      67,    68,    84,    69,    70,    71,    72,    73,    74,    75,
-      76,     0,    65,    66,    67,    68,   103,    69,    70,    71,
-      72,    73,    74,    75,    76,     0,    65,    66,    67,    68,
-     121,    69,    70,    71,    72,    73,    74,    75,    76,     0,
-      65,    66,    67,    68,   128,    69,    70,    71,    72,    73,
-      74,    75,    76,     0,     0,    88,    65,    66,    67,    68,
-       0,    69,    70,    71,    72,    73,    74,    75,    76,     0,
-       0,   104,    65,    66,    67,    68,     0,    69,    70,    71,
-      72,    73,    74,    75,    76,     0,     0,   114,    65,    66,
-      67,    68,     0,    69,    70,    71,    72,    73,    74,    75,
-      76,    65,    66,    67,    68,     0,    69,    70,    71,    72,
-      73,    74,    75
+      17,   109,    10,   111,   130,   110,    17,   110,     1,     2,
+       3,    41,    58,   136,    12,    61,    62,    63,    65,    66,
+      67,    68,   143,    69,    70,    71,    72,    73,    74,    75,
+      76,    78,    79,    67,    68,    18,    77,    13,    86,    86,
+      20,    19,    82,    89,    91,    92,    93,    94,    95,    96,
+      97,    98,    99,   100,   101,   102,    23,    90,    52,   105,
+      53,    55,    25,    26,    27,    56,    29,    64,   112,    25,
+      26,    27,    28,    29,     1,     2,     3,    59,    30,    36,
+      31,    32,    33,    34,    35,   115,    36,    60,    80,   119,
+     106,    37,    38,   107,   108,   125,   126,   116,    37,    38,
+     118,   120,    39,    40,    81,   122,     1,     2,     3,   128,
+     137,    25,    26,    27,    56,    29,   139,   140,   141,    41,
+      25,    26,    27,    28,    29,     1,     2,     3,    36,    30,
+      11,    31,    32,    33,    34,    35,   132,    36,    22,    87,
+      37,    38,     0,     0,     0,    57,     0,     0,     0,    37,
+      38,     0,     0,   135,    40,    65,    66,    67,    68,     0,
+      69,    70,    71,    72,    73,    74,    75,    76,     0,    65,
+      66,    67,    68,    84,    69,    70,    71,    72,    73,    74,
+      75,    76,     0,    65,    66,    67,    68,   103,    69,    70,
+      71,    72,    73,    74,    75,    76,     0,    65,    66,    67,
+      68,   121,    69,    70,    71,    72,    73,    74,    75,    76,
+       0,    65,    66,    67,    68,   131,    69,    70,    71,    72,
+      73,    74,    75,    76,     0,     0,    88,    65,    66,    67,
+      68,     0,    69,    70,    71,    72,    73,    74,    75,    76,
+       0,     0,   104,    65,    66,    67,    68,     0,    69,    70,
+      71,    72,    73,    74,    75,    76,     0,     0,   114,    65,
+      66,    67,    68,     0,    69,    70,    71,    72,    73,    74,
+      75,    76,    65,    66,    67,    68,     0,    69,    70,    71,
+      72,    73,    74,    75,    65,    66,    67,    68,     0,    69,
+      70,    71,    72,    73,    74,    65,    66,    67,    68,     0,
+       0,     0,    71,    72,    73,    74,     1,     2,     3,     4,
+      65,    66,    67,    68
 };
 
 static const yytype_int16 yycheck[] =
 {
-      33,     0,     0,    36,    37,    38,   122,    33,     6,    23,
-       6,   127,     8,     9,    10,    13,    21,    22,    34,    52,
-      53,    19,    38,    37,   140,    34,    59,    60,   144,    38,
-       6,    34,    65,    66,    67,    68,    69,    70,    71,    72,
-      73,    74,    75,    76,     8,     9,    10,    80,     8,     9,
-      10,    11,    19,    20,    21,    22,    89,    55,    19,    20,
-      21,    22,     6,    24,    25,    26,    27,    28,    29,    30,
-      31,    23,    38,   106,    33,    33,    37,   110,     3,     4,
-       5,     6,     7,   116,   117,     3,     4,     5,     6,     7,
-       8,     9,    10,    35,    12,    20,    14,    15,    16,    17,
-      18,    33,    20,    33,     6,   138,    33,    32,    33,    23,
-       6,    37,    37,    23,    32,    33,    37,    37,    36,    37,
-       3,     4,     5,     6,     7,     8,     9,    10,    35,    12,
-      35,    14,    15,    16,    17,    18,    13,    20,    19,    20,
-      21,    22,     6,    24,    25,    26,    27,    28,    29,    32,
-      33,    23,    34,    36,    37,     3,     4,     5,     6,     7,
-       8,     9,    10,     6,    12,    35,    14,    15,    16,    17,
-      18,    60,    20,    19,    20,    21,    22,    35,    19,    -1,
-      26,    27,    28,    29,    32,    33,    -1,    -1,    36,    37,
-       3,     4,     5,     6,     7,     8,     9,    10,    -1,    12,
-      -1,    14,    15,    16,    17,    18,    -1,    20,    -1,    -1,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    32,
-      33,    -1,    -1,    36,    37,     3,     4,     5,     6,     7,
-       8,     9,    10,    -1,    12,    -1,    14,    15,    16,    17,
-      18,    -1,    20,     3,     4,     5,     6,     7,    -1,    -1,
-      -1,    -1,    -1,    -1,    32,    33,    -1,    -1,    36,    37,
-      20,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,    32,    33,    19,    20,    21,    22,    -1,    24,
-      25,    26,    27,    28,    29,    30,    31,    -1,    19,    20,
-      21,    22,    37,    24,    25,    26,    27,    28,    29,    30,
-      31,    -1,    19,    20,    21,    22,    37,    24,    25,    26,
-      27,    28,    29,    30,    31,    -1,    19,    20,    21,    22,
-      37,    24,    25,    26,    27,    28,    29,    30,    31,    -1,
-      19,    20,    21,    22,    37,    24,    25,    26,    27,    28,
-      29,    30,    31,    -1,    -1,    34,    19,    20,    21,    22,
-      -1,    24,    25,    26,    27,    28,    29,    30,    31,    -1,
-      -1,    34,    19,    20,    21,    22,    -1,    24,    25,    26,
-      27,    28,    29,    30,    31,    -1,    -1,    34,    19,    20,
-      21,    22,    -1,    24,    25,    26,    27,    28,    29,    30,
-      31,    19,    20,    21,    22,    -1,    24,    25,    26,    27,
-      28,    29,    30
+      13,    34,     0,    34,   124,    38,    19,    38,     8,     9,
+      10,    24,    33,   133,     6,    36,    37,    38,    19,    20,
+      21,    22,   142,    24,    25,    26,    27,    28,    29,    30,
+      31,    52,    53,    21,    22,    34,    37,    33,    59,    60,
+       6,    38,    55,    23,    65,    66,    67,    68,    69,    70,
+      71,    72,    73,    74,    75,    76,    35,    37,    23,    80,
+      33,    33,     3,     4,     5,     6,     7,     6,    89,     3,
+       4,     5,     6,     7,     8,     9,    10,    33,    12,    20,
+      14,    15,    16,    17,    18,   106,    20,    33,    33,   110,
+      23,    32,    33,     6,    37,   116,   117,    23,    32,    33,
+      37,    37,    36,    37,     6,    35,     8,     9,    10,    13,
+       6,     3,     4,     5,     6,     7,    23,    34,   139,   132,
+       3,     4,     5,     6,     7,     8,     9,    10,    20,    12,
+       6,    14,    15,    16,    17,    18,   127,    20,    19,    60,
+      32,    33,    -1,    -1,    -1,    37,    -1,    -1,    -1,    32,
+      33,    -1,    -1,    36,    37,    19,    20,    21,    22,    -1,
+      24,    25,    26,    27,    28,    29,    30,    31,    -1,    19,
+      20,    21,    22,    37,    24,    25,    26,    27,    28,    29,
+      30,    31,    -1,    19,    20,    21,    22,    37,    24,    25,
+      26,    27,    28,    29,    30,    31,    -1,    19,    20,    21,
+      22,    37,    24,    25,    26,    27,    28,    29,    30,    31,
+      -1,    19,    20,    21,    22,    37,    24,    25,    26,    27,
+      28,    29,    30,    31,    -1,    -1,    34,    19,    20,    21,
+      22,    -1,    24,    25,    26,    27,    28,    29,    30,    31,
+      -1,    -1,    34,    19,    20,    21,    22,    -1,    24,    25,
+      26,    27,    28,    29,    30,    31,    -1,    -1,    34,    19,
+      20,    21,    22,    -1,    24,    25,    26,    27,    28,    29,
+      30,    31,    19,    20,    21,    22,    -1,    24,    25,    26,
+      27,    28,    29,    30,    19,    20,    21,    22,    -1,    24,
+      25,    26,    27,    28,    29,    19,    20,    21,    22,    -1,
+      -1,    -1,    26,    27,    28,    29,     8,     9,    10,    11,
+      19,    20,    21,    22
 };
 
 /* YYSTOS[STATE-NUM] -- The symbol kind of the accessing symbol of
@@ -797,17 +792,17 @@ static const yytype_int8 yystos[] =
        0,    44,     6,    33,    46,    47,    48,    49,    34,    38,
        6,    45,    48,    35,    50,     3,     4,     5,     6,     7,
       12,    14,    15,    16,    17,    18,    20,    32,    33,    36,
-      37,    49,    51,    52,    53,    54,    58,    61,    67,    68,
-      69,    71,    23,    33,    59,    33,     6,    37,    71,    33,
-      33,    71,    71,    71,     6,    19,    20,    21,    22,    24,
-      25,    26,    27,    28,    29,    30,    31,    37,    71,    71,
-      33,     6,    49,    65,    37,    70,    71,    70,    34,    23,
-      37,    71,    71,    71,    71,    71,    71,    71,    71,    71,
-      71,    71,    71,    37,    34,    71,    23,     6,    37,    34,
-      38,    34,    71,    55,    34,    71,    23,    62,    37,    71,
-      37,    37,    35,    60,    71,    71,    50,    35,    37,    36,
-      50,    63,    13,    56,    36,     6,    66,    57,    23,    34,
-      35,    71,    64,    50,    35,    36,    50,    36
+      37,    49,    51,    52,    53,    54,    58,    61,    69,    70,
+      71,    73,    23,    33,    59,    33,     6,    37,    73,    33,
+      33,    73,    73,    73,     6,    19,    20,    21,    22,    24,
+      25,    26,    27,    28,    29,    30,    31,    37,    73,    73,
+      33,     6,    49,    65,    37,    72,    73,    72,    34,    23,
+      37,    73,    73,    73,    73,    73,    73,    73,    73,    73,
+      73,    73,    73,    37,    34,    73,    23,     6,    37,    34,
+      38,    34,    73,    55,    34,    73,    23,    62,    37,    73,
+      37,    37,    35,    67,    60,    73,    73,    68,    13,    56,
+      67,    37,    50,    57,    63,    36,    67,     6,    66,    23,
+      34,    73,    64,    67
 };
 
 /* YYR1[RULE-NUM] -- Symbol kind of the left-hand side of rule RULE-NUM.  */
@@ -817,10 +812,10 @@ static const yytype_int8 yyr1[] =
       46,    47,    47,    48,    49,    49,    49,    50,    50,    51,
       51,    51,    51,    51,    51,    51,    51,    51,    51,    52,
       52,    53,    55,    54,    57,    56,    56,    59,    60,    58,
-      62,    63,    64,    61,    65,    65,    65,    66,    66,    67,
-      67,    68,    69,    70,    70,    71,    71,    71,    71,    71,
-      71,    71,    71,    71,    71,    71,    71,    71,    71,    71,
-      71,    71,    71,    71,    71
+      62,    63,    64,    61,    65,    65,    65,    66,    66,    68,
+      67,    69,    69,    70,    71,    72,    72,    73,    73,    73,
+      73,    73,    73,    73,    73,    73,    73,    73,    73,    73,
+      73,    73,    73,    73,    73,    73,    73
 };
 
 /* YYR2[RULE-NUM] -- Number of symbols on the right-hand side of rule RULE-NUM.  */
@@ -829,11 +824,11 @@ static const yytype_int8 yyr2[] =
        0,     2,     1,     2,     1,     1,     1,     0,     9,     1,
        0,     3,     1,     2,     1,     1,     1,     2,     0,     1,
        1,     1,     1,     1,     1,     1,     1,     2,     1,     3,
-       5,     4,     0,     9,     0,     5,     0,     0,     0,     9,
-       0,     0,     0,    14,     4,     3,     0,     3,     0,     3,
-       2,     5,     5,     3,     1,     3,     3,     3,     3,     3,
-       3,     3,     3,     3,     3,     3,     3,     2,     2,     3,
-       1,     1,     1,     1,     1
+       5,     4,     0,     7,     0,     3,     0,     0,     0,     7,
+       0,     0,     0,    12,     4,     3,     0,     3,     0,     0,
+       4,     3,     2,     5,     5,     3,     1,     3,     3,     3,
+       3,     3,     3,     3,     3,     3,     3,     3,     3,     2,
+       2,     3,     1,     1,     1,     1,     1
 };
 
 
@@ -1296,66 +1291,168 @@ yyreduce:
   YY_REDUCE_PRINT (yyn);
   switch (yyn)
     {
+  case 2: /* program: func_list  */
+#line 73 "minicc.y"
+      {
+          PTNode *prog = pt_leaf("Program");
+          for (int i = 0; i < pt_top; i++)
+              if (prog->num_children < MAX_CHILDREN)
+                  prog->children[prog->num_children++] = pt_stack[i];
+          pt_top = 0;
+          parse_tree_root = prog;
+      }
+#line 1305 "minicc.tab.c"
+    break;
+
   case 5: /* func_ret_type: decl_type  */
-#line 61 "minicc.y"
-                          { (yyval.sval) = (yyvsp[0].sval); }
-#line 1303 "minicc.tab.c"
+#line 89 "minicc.y"
+                 { (yyval.sval) = (yyvsp[0].sval); }
+#line 1311 "minicc.tab.c"
     break;
 
   case 6: /* func_ret_type: VOID  */
-#line 61 "minicc.y"
-                                              { (yyval.sval) = "void"; }
-#line 1309 "minicc.tab.c"
+#line 90 "minicc.y"
+                 { (yyval.sval) = "void"; }
+#line 1317 "minicc.tab.c"
     break;
 
   case 7: /* $@1: %empty  */
-#line 65 "minicc.y"
-      { tac_emit_func(&taclist, (yyvsp[-3].sval)); }
-#line 1315 "minicc.tab.c"
+#line 95 "minicc.y"
+      { tac_emit_func(&taclist, (yyvsp[-3].sval)); pt_push(pt_leaf("__MARKER__")); }
+#line 1323 "minicc.tab.c"
+    break;
+
+  case 8: /* func_def: func_ret_type ID LPAREN param_list_opt RPAREN $@1 LBRACE stmt_list RBRACE  */
+#line 97 "minicc.y"
+      {
+          char label[64];
+          snprintf(label, sizeof(label), "FuncDef: %s %s(...)", (yyvsp[-8].sval), (yyvsp[-7].sval));
+          PTNode *fn = pt_leaf(label);
+          PTNode *tmp[PT_STACK_SIZE];
+          int cnt = 0;
+          while (pt_top > 0) {
+              PTNode *child = pt_pop();
+              if (strcmp(child->label, "__MARKER__") == 0) { free(child); break; }
+              tmp[cnt++] = child;
+          }
+          for (int i = cnt - 1; i >= 0; i--)
+              if (fn->num_children < MAX_CHILDREN)
+                  fn->children[fn->num_children++] = tmp[i];
+          pt_push(fn);
+      }
+#line 1344 "minicc.tab.c"
     break;
 
   case 13: /* param: decl_type ID  */
-#line 73 "minicc.y"
+#line 119 "minicc.y"
       {
           if (sym_insert(&symtab, (yyvsp[0].sval), (yyvsp[-1].sval), yyline) == -1) {
               fprintf(stderr, "Semantic Error (line %d): Duplicate parameter '%s'\n", yyline, (yyvsp[0].sval));
               sem_errors++;
           }
       }
-#line 1326 "minicc.tab.c"
+#line 1355 "minicc.tab.c"
     break;
 
   case 14: /* decl_type: INT  */
-#line 81 "minicc.y"
+#line 127 "minicc.y"
                 { (yyval.sval)="int"; }
-#line 1332 "minicc.tab.c"
+#line 1361 "minicc.tab.c"
     break;
 
   case 15: /* decl_type: FLOAT  */
-#line 81 "minicc.y"
+#line 127 "minicc.y"
                                       { (yyval.sval)="float"; }
-#line 1338 "minicc.tab.c"
+#line 1367 "minicc.tab.c"
     break;
 
   case 16: /* decl_type: CHAR  */
-#line 81 "minicc.y"
+#line 127 "minicc.y"
                                                              { (yyval.sval)="char"; }
-#line 1344 "minicc.tab.c"
+#line 1373 "minicc.tab.c"
+    break;
+
+  case 17: /* stmt_list: stmt_list stmt  */
+#line 130 "minicc.y"
+                      { if ((yyvsp[0].pnode)) pt_push((PTNode*)(yyvsp[0].pnode)); }
+#line 1379 "minicc.tab.c"
+    break;
+
+  case 19: /* stmt: decl_stmt  */
+#line 135 "minicc.y"
+                   { (yyval.pnode) = (yyvsp[0].pnode); }
+#line 1385 "minicc.tab.c"
+    break;
+
+  case 20: /* stmt: assign_stmt  */
+#line 136 "minicc.y"
+                   { (yyval.pnode) = (yyvsp[0].pnode); }
+#line 1391 "minicc.tab.c"
+    break;
+
+  case 21: /* stmt: if_stmt  */
+#line 137 "minicc.y"
+                   { (yyval.pnode) = (yyvsp[0].pnode); }
+#line 1397 "minicc.tab.c"
+    break;
+
+  case 22: /* stmt: while_stmt  */
+#line 138 "minicc.y"
+                   { (yyval.pnode) = (yyvsp[0].pnode); }
+#line 1403 "minicc.tab.c"
+    break;
+
+  case 23: /* stmt: for_stmt  */
+#line 139 "minicc.y"
+                   { (yyval.pnode) = (yyvsp[0].pnode); }
+#line 1409 "minicc.tab.c"
+    break;
+
+  case 24: /* stmt: return_stmt  */
+#line 140 "minicc.y"
+                   { (yyval.pnode) = (yyvsp[0].pnode); }
+#line 1415 "minicc.tab.c"
+    break;
+
+  case 25: /* stmt: printf_stmt  */
+#line 141 "minicc.y"
+                   { (yyval.pnode) = pt_leaf("printf(...)"); }
+#line 1421 "minicc.tab.c"
+    break;
+
+  case 26: /* stmt: scanf_stmt  */
+#line 142 "minicc.y"
+                   { (yyval.pnode) = pt_leaf("scanf(...)");  }
+#line 1427 "minicc.tab.c"
+    break;
+
+  case 27: /* stmt: expr SEMICOLON  */
+#line 143 "minicc.y"
+                     { char b[64]; snprintf(b,sizeof(b),"Expr: %s",(yyvsp[-1].sval)); (yyval.pnode) = pt_leaf(b); }
+#line 1433 "minicc.tab.c"
+    break;
+
+  case 28: /* stmt: SEMICOLON  */
+#line 144 "minicc.y"
+                   { (yyval.pnode) = NULL; }
+#line 1439 "minicc.tab.c"
     break;
 
   case 29: /* decl_stmt: decl_type ID SEMICOLON  */
-#line 100 "minicc.y"
+#line 149 "minicc.y"
       {
           if (sym_insert(&symtab, (yyvsp[-1].sval), (yyvsp[-2].sval), yyline) == -1) {
               fprintf(stderr, "Semantic Error (line %d): Variable '%s' already declared\n", yyline, (yyvsp[-1].sval));
               sem_errors++;
           }
+          char b[64]; snprintf(b, sizeof(b), "Decl: %s %s", (yyvsp[-2].sval), (yyvsp[-1].sval));
+          (yyval.pnode) = pt_leaf(b);
       }
-#line 1355 "minicc.tab.c"
+#line 1452 "minicc.tab.c"
     break;
 
   case 30: /* decl_stmt: decl_type ID ASSIGN expr SEMICOLON  */
-#line 107 "minicc.y"
+#line 158 "minicc.y"
       {
           if (sym_insert(&symtab, (yyvsp[-3].sval), (yyvsp[-4].sval), yyline) == -1) {
               fprintf(stderr, "Semantic Error (line %d): Variable '%s' already declared\n", yyline, (yyvsp[-3].sval));
@@ -1365,12 +1462,14 @@ yyreduce:
               Symbol *s = sym_lookup(&symtab, (yyvsp[-3].sval));
               if (s) s->is_initialized = 1;
           }
+          char b[64]; snprintf(b, sizeof(b), "Decl: %s %s = %s", (yyvsp[-4].sval), (yyvsp[-3].sval), (yyvsp[-1].sval));
+          (yyval.pnode) = pt_leaf(b);
       }
-#line 1370 "minicc.tab.c"
+#line 1469 "minicc.tab.c"
     break;
 
   case 31: /* assign_stmt: ID ASSIGN expr SEMICOLON  */
-#line 121 "minicc.y"
+#line 174 "minicc.y"
       {
           Symbol *s = sym_lookup(&symtab, (yyvsp[-3].sval));
           if (!s) {
@@ -1380,133 +1479,161 @@ yyreduce:
               tac_emit_assign(&taclist, (yyvsp[-3].sval), (yyvsp[-1].sval));
               s->is_initialized = 1;
           }
+          char b[64]; snprintf(b, sizeof(b), "Assign: %s = %s", (yyvsp[-3].sval), (yyvsp[-1].sval));
+          (yyval.pnode) = pt_leaf(b);
       }
-#line 1385 "minicc.tab.c"
+#line 1486 "minicc.tab.c"
     break;
 
   case 32: /* $@2: %empty  */
-#line 139 "minicc.y"
+#line 190 "minicc.y"
       {
           char *lfalse = new_label();
           tac_emit_ifnot_goto(&taclist, (yyvsp[-1].sval), lfalse);
-          push_label(lfalse);          /* L_false */
+          push_label((yyvsp[-1].sval));
+          push_label(lfalse);
       }
-#line 1395 "minicc.tab.c"
+#line 1497 "minicc.tab.c"
+    break;
+
+  case 33: /* if_stmt: IF LPAREN expr RPAREN $@2 block else_part  */
+#line 197 "minicc.y"
+      {
+          char *cond   = pop_label();
+          PTNode *blk  = (PTNode*)(yyvsp[-1].pnode);
+          PTNode *els  = (PTNode*)(yyvsp[0].pnode);
+          char b[64];
+          snprintf(b, sizeof(b), "If: (%s)", cond);
+          PTNode *ifnode = pt_node(b, blk, els, NULL);
+          (yyval.pnode) = ifnode;
+      }
+#line 1511 "minicc.tab.c"
     break;
 
   case 34: /* $@3: %empty  */
-#line 150 "minicc.y"
+#line 210 "minicc.y"
       {
-          /* end of then-block: jump over else */
           char *lend   = new_label();
           tac_emit_goto(&taclist, lend);
           char *lfalse = pop_label();
           tac_emit_label(&taclist, lfalse);
           free(lfalse);
-          push_label(lend);            /* L_end */
+          push_label(lend);
       }
-#line 1409 "minicc.tab.c"
+#line 1524 "minicc.tab.c"
     break;
 
-  case 35: /* else_part: ELSE $@3 LBRACE stmt_list RBRACE  */
-#line 160 "minicc.y"
+  case 35: /* else_part: ELSE $@3 block  */
+#line 219 "minicc.y"
       {
           char *lend = pop_label();
           tac_emit_label(&taclist, lend);
           free(lend);
+          (yyval.pnode) = pt_node("Else", (PTNode*)(yyvsp[0].pnode), NULL);
       }
-#line 1419 "minicc.tab.c"
+#line 1535 "minicc.tab.c"
     break;
 
   case 36: /* else_part: %empty  */
-#line 166 "minicc.y"
+#line 226 "minicc.y"
       {
           char *lfalse = pop_label();
           tac_emit_label(&taclist, lfalse);
           free(lfalse);
+          (yyval.pnode) = NULL;
       }
-#line 1429 "minicc.tab.c"
+#line 1546 "minicc.tab.c"
     break;
 
   case 37: /* $@4: %empty  */
-#line 176 "minicc.y"
+#line 236 "minicc.y"
       {
           char *lcond = new_label();
           tac_emit_label(&taclist, lcond);
           push_label(lcond);
       }
-#line 1439 "minicc.tab.c"
+#line 1556 "minicc.tab.c"
     break;
 
   case 38: /* $@5: %empty  */
-#line 182 "minicc.y"
+#line 242 "minicc.y"
       {
           char *lend = new_label();
           tac_emit_ifnot_goto(&taclist, (yyvsp[-1].sval), lend);
           push_label(lend);
+          push_label((yyvsp[-1].sval));
       }
-#line 1449 "minicc.tab.c"
+#line 1567 "minicc.tab.c"
     break;
 
-  case 39: /* while_stmt: WHILE $@4 LPAREN expr RPAREN $@5 LBRACE stmt_list RBRACE  */
-#line 188 "minicc.y"
+  case 39: /* while_stmt: WHILE $@4 LPAREN expr RPAREN $@5 block  */
+#line 249 "minicc.y"
       {
+          char *cond  = pop_label();
           char *lend  = pop_label();
           char *lcond = pop_label();
           tac_emit_goto(&taclist, lcond);
           tac_emit_label(&taclist, lend);
           free(lend); free(lcond);
+          char b[64]; snprintf(b, sizeof(b), "While: (%s)", cond);
+          (yyval.pnode) = pt_node(b, (PTNode*)(yyvsp[0].pnode), NULL);
       }
-#line 1461 "minicc.tab.c"
+#line 1582 "minicc.tab.c"
     break;
 
   case 40: /* $@6: %empty  */
-#line 200 "minicc.y"
+#line 263 "minicc.y"
       {
           char *lcond = new_label();
           tac_emit_label(&taclist, lcond);
-          push_label(lcond);           /* idx 0: condition label */
+          push_label(lcond);
       }
-#line 1471 "minicc.tab.c"
+#line 1592 "minicc.tab.c"
     break;
 
   case 41: /* $@7: %empty  */
-#line 206 "minicc.y"
+#line 269 "minicc.y"
       {
           char *lbody = new_label();
           char *lend  = new_label();
           tac_emit_if_goto(&taclist, (yyvsp[-1].sval), lbody);
           tac_emit_goto   (&taclist, lend);
           tac_emit_label  (&taclist, lbody);
-          push_label(lend);            /* idx 1: end label */
+          push_label(lend);
+          push_label((yyvsp[-1].sval));
       }
-#line 1484 "minicc.tab.c"
+#line 1606 "minicc.tab.c"
     break;
 
   case 42: /* $@8: %empty  */
-#line 215 "minicc.y"
+#line 279 "minicc.y"
       {
-          char *lend  = pop_label();   /* idx 1 */
-          char *lcond = pop_label();   /* idx 0 */
+          char *cond  = pop_label();
+          char *lend  = pop_label();
+          char *lcond = pop_label();
           tac_emit_goto(&taclist, lcond);
           push_label(lend);
+          push_label(cond);
           free(lcond);
       }
-#line 1496 "minicc.tab.c"
+#line 1620 "minicc.tab.c"
     break;
 
-  case 43: /* for_stmt: FOR LPAREN for_init SEMICOLON $@6 expr SEMICOLON $@7 for_update RPAREN $@8 LBRACE stmt_list RBRACE  */
-#line 223 "minicc.y"
+  case 43: /* for_stmt: FOR LPAREN for_init SEMICOLON $@6 expr SEMICOLON $@7 for_update RPAREN $@8 block  */
+#line 289 "minicc.y"
       {
+          char *cond = pop_label();
           char *lend = pop_label();
           tac_emit_label(&taclist, lend);
           free(lend);
+          char b[64]; snprintf(b, sizeof(b), "For: (%s)", cond);
+          (yyval.pnode) = pt_node(b, (PTNode*)(yyvsp[0].pnode), NULL);
       }
-#line 1506 "minicc.tab.c"
+#line 1633 "minicc.tab.c"
     break;
 
   case 44: /* for_init: decl_type ID ASSIGN expr  */
-#line 232 "minicc.y"
+#line 301 "minicc.y"
       {
           if (sym_insert(&symtab, (yyvsp[-2].sval), (yyvsp[-3].sval), yyline) == -1) {
               fprintf(stderr, "Semantic Error (line %d): Variable '%s' already declared\n", yyline, (yyvsp[-2].sval));
@@ -1517,11 +1644,11 @@ yyreduce:
               if (s) s->is_initialized = 1;
           }
       }
-#line 1521 "minicc.tab.c"
+#line 1648 "minicc.tab.c"
     break;
 
   case 45: /* for_init: ID ASSIGN expr  */
-#line 243 "minicc.y"
+#line 312 "minicc.y"
       {
           Symbol *s = sym_lookup(&symtab, (yyvsp[-2].sval));
           if (!s) {
@@ -1531,11 +1658,11 @@ yyreduce:
               tac_emit_assign(&taclist, (yyvsp[-2].sval), (yyvsp[0].sval)); s->is_initialized = 1;
           }
       }
-#line 1535 "minicc.tab.c"
+#line 1662 "minicc.tab.c"
     break;
 
   case 47: /* for_update: ID ASSIGN expr  */
-#line 257 "minicc.y"
+#line 326 "minicc.y"
       {
           Symbol *s = sym_lookup(&symtab, (yyvsp[-2].sval));
           if (!s) {
@@ -1545,113 +1672,147 @@ yyreduce:
               tac_emit_assign(&taclist, (yyvsp[-2].sval), (yyvsp[0].sval));
           }
       }
-#line 1549 "minicc.tab.c"
+#line 1676 "minicc.tab.c"
     break;
 
-  case 49: /* return_stmt: RETURN expr SEMICOLON  */
-#line 270 "minicc.y"
-                            { tac_emit_return(&taclist, (yyvsp[-1].sval)); }
-#line 1555 "minicc.tab.c"
+  case 49: /* $@9: %empty  */
+#line 340 "minicc.y"
+      { push_label("__BLOCK__"); pt_push(pt_leaf("__MARKER__")); }
+#line 1682 "minicc.tab.c"
     break;
 
-  case 50: /* return_stmt: RETURN SEMICOLON  */
-#line 271 "minicc.y"
-                             { tac_emit_return(&taclist, ""); }
-#line 1561 "minicc.tab.c"
+  case 50: /* block: LBRACE $@9 stmt_list RBRACE  */
+#line 342 "minicc.y"
+      {
+          PTNode *blk = pt_leaf("Block");
+          char *marker = pop_label();
+          (void)marker;
+          PTNode *collected[PT_STACK_SIZE];
+          int n = 0;
+          while (pt_top > 0) {
+              PTNode *child = pt_pop();
+              if (strcmp(child->label, "__MARKER__") == 0) { free(child); break; }
+              collected[n++] = child;
+          }
+          for (int i = n-1; i >= 0; i--)
+              if (blk->num_children < MAX_CHILDREN)
+                  blk->children[blk->num_children++] = collected[i];
+          (yyval.pnode) = blk;
+      }
+#line 1703 "minicc.tab.c"
     break;
 
-  case 55: /* expr: expr PLUS expr  */
-#line 279 "minicc.y"
-                        { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),"+",(yyvsp[0].sval));  (yyval.sval)=t; }
-#line 1567 "minicc.tab.c"
+  case 51: /* return_stmt: RETURN expr SEMICOLON  */
+#line 362 "minicc.y"
+      {
+          tac_emit_return(&taclist, (yyvsp[-1].sval));
+          char b[64]; snprintf(b, sizeof(b), "Return: %s", (yyvsp[-1].sval));
+          (yyval.pnode) = pt_leaf(b);
+      }
+#line 1713 "minicc.tab.c"
     break;
 
-  case 56: /* expr: expr MINUS expr  */
-#line 280 "minicc.y"
-                        { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),"-",(yyvsp[0].sval));  (yyval.sval)=t; }
-#line 1573 "minicc.tab.c"
+  case 52: /* return_stmt: RETURN SEMICOLON  */
+#line 368 "minicc.y"
+      {
+          tac_emit_return(&taclist, "");
+          (yyval.pnode) = pt_leaf("Return");
+      }
+#line 1722 "minicc.tab.c"
     break;
 
-  case 57: /* expr: expr TIMES expr  */
-#line 281 "minicc.y"
-                        { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),"*",(yyvsp[0].sval));  (yyval.sval)=t; }
-#line 1579 "minicc.tab.c"
+  case 57: /* expr: expr PLUS expr  */
+#line 379 "minicc.y"
+                        { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),"+",(yyvsp[0].sval)); (yyval.sval)=t; }
+#line 1728 "minicc.tab.c"
     break;
 
-  case 58: /* expr: expr DIVIDE expr  */
-#line 282 "minicc.y"
-                        { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),"/",(yyvsp[0].sval));  (yyval.sval)=t; }
-#line 1585 "minicc.tab.c"
+  case 58: /* expr: expr MINUS expr  */
+#line 380 "minicc.y"
+                        { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),"-",(yyvsp[0].sval)); (yyval.sval)=t; }
+#line 1734 "minicc.tab.c"
     break;
 
-  case 59: /* expr: expr EQ expr  */
-#line 283 "minicc.y"
+  case 59: /* expr: expr TIMES expr  */
+#line 381 "minicc.y"
+                        { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),"*",(yyvsp[0].sval)); (yyval.sval)=t; }
+#line 1740 "minicc.tab.c"
+    break;
+
+  case 60: /* expr: expr DIVIDE expr  */
+#line 382 "minicc.y"
+                        { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),"/",(yyvsp[0].sval)); (yyval.sval)=t; }
+#line 1746 "minicc.tab.c"
+    break;
+
+  case 61: /* expr: expr EQ expr  */
+#line 383 "minicc.y"
                         { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),"==",(yyvsp[0].sval)); (yyval.sval)=t; }
-#line 1591 "minicc.tab.c"
+#line 1752 "minicc.tab.c"
     break;
 
-  case 60: /* expr: expr NEQ expr  */
-#line 284 "minicc.y"
+  case 62: /* expr: expr NEQ expr  */
+#line 384 "minicc.y"
                         { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),"!=",(yyvsp[0].sval)); (yyval.sval)=t; }
-#line 1597 "minicc.tab.c"
+#line 1758 "minicc.tab.c"
     break;
 
-  case 61: /* expr: expr LT expr  */
-#line 285 "minicc.y"
-                        { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),"<",(yyvsp[0].sval));  (yyval.sval)=t; }
-#line 1603 "minicc.tab.c"
+  case 63: /* expr: expr LT expr  */
+#line 385 "minicc.y"
+                        { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),"<",(yyvsp[0].sval)); (yyval.sval)=t; }
+#line 1764 "minicc.tab.c"
     break;
 
-  case 62: /* expr: expr GT expr  */
-#line 286 "minicc.y"
-                        { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),">",(yyvsp[0].sval));  (yyval.sval)=t; }
-#line 1609 "minicc.tab.c"
+  case 64: /* expr: expr GT expr  */
+#line 386 "minicc.y"
+                        { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),">",(yyvsp[0].sval)); (yyval.sval)=t; }
+#line 1770 "minicc.tab.c"
     break;
 
-  case 63: /* expr: expr LEQ expr  */
-#line 287 "minicc.y"
+  case 65: /* expr: expr LEQ expr  */
+#line 387 "minicc.y"
                         { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),"<=",(yyvsp[0].sval)); (yyval.sval)=t; }
-#line 1615 "minicc.tab.c"
+#line 1776 "minicc.tab.c"
     break;
 
-  case 64: /* expr: expr GEQ expr  */
-#line 288 "minicc.y"
+  case 66: /* expr: expr GEQ expr  */
+#line 388 "minicc.y"
                         { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),">=",(yyvsp[0].sval)); (yyval.sval)=t; }
-#line 1621 "minicc.tab.c"
+#line 1782 "minicc.tab.c"
     break;
 
-  case 65: /* expr: expr AND expr  */
-#line 289 "minicc.y"
+  case 67: /* expr: expr AND expr  */
+#line 389 "minicc.y"
                         { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),"&&",(yyvsp[0].sval)); (yyval.sval)=t; }
-#line 1627 "minicc.tab.c"
+#line 1788 "minicc.tab.c"
     break;
 
-  case 66: /* expr: expr OR expr  */
-#line 290 "minicc.y"
+  case 68: /* expr: expr OR expr  */
+#line 390 "minicc.y"
                         { char *t=new_temp(); tac_emit_binary(&taclist,t,(yyvsp[-2].sval),"||",(yyvsp[0].sval)); (yyval.sval)=t; }
-#line 1633 "minicc.tab.c"
+#line 1794 "minicc.tab.c"
     break;
 
-  case 67: /* expr: NOT expr  */
-#line 291 "minicc.y"
-                        { char *t=new_temp(); tac_emit_binary(&taclist,t,"!",(yyvsp[0].sval),"");  (yyval.sval)=t; }
-#line 1639 "minicc.tab.c"
+  case 69: /* expr: NOT expr  */
+#line 391 "minicc.y"
+                        { char *t=new_temp(); tac_emit_binary(&taclist,t,"!",(yyvsp[0].sval),""); (yyval.sval)=t; }
+#line 1800 "minicc.tab.c"
     break;
 
-  case 68: /* expr: MINUS expr  */
-#line 293 "minicc.y"
-                        { char *t=new_temp(); tac_emit_binary(&taclist,t,"-",(yyvsp[0].sval),"");  (yyval.sval)=t; }
-#line 1645 "minicc.tab.c"
+  case 70: /* expr: MINUS expr  */
+#line 393 "minicc.y"
+                        { char *t=new_temp(); tac_emit_binary(&taclist,t,"-",(yyvsp[0].sval),""); (yyval.sval)=t; }
+#line 1806 "minicc.tab.c"
     break;
 
-  case 69: /* expr: LPAREN expr RPAREN  */
-#line 294 "minicc.y"
+  case 71: /* expr: LPAREN expr RPAREN  */
+#line 394 "minicc.y"
                          { (yyval.sval) = (yyvsp[-1].sval); }
-#line 1651 "minicc.tab.c"
+#line 1812 "minicc.tab.c"
     break;
 
-  case 70: /* expr: ID  */
-#line 296 "minicc.y"
+  case 72: /* expr: ID  */
+#line 396 "minicc.y"
       {
           if (!sym_lookup(&symtab, (yyvsp[0].sval))) {
               fprintf(stderr, "Semantic Error (line %d): Undeclared variable '%s'\n", yyline, (yyvsp[0].sval));
@@ -1659,35 +1820,35 @@ yyreduce:
           }
           (yyval.sval) = (yyvsp[0].sval);
       }
-#line 1663 "minicc.tab.c"
+#line 1824 "minicc.tab.c"
     break;
 
-  case 71: /* expr: INT_NUM  */
-#line 303 "minicc.y"
-                   { char *b=malloc(20); sprintf(b,"%d",(yyvsp[0].ival));        (yyval.sval)=b; }
-#line 1669 "minicc.tab.c"
+  case 73: /* expr: INT_NUM  */
+#line 403 "minicc.y"
+                   { char *b=malloc(20); sprintf(b,"%d",(yyvsp[0].ival));         (yyval.sval)=b; }
+#line 1830 "minicc.tab.c"
     break;
 
-  case 72: /* expr: FLOAT_NUM  */
-#line 304 "minicc.y"
-                   { char *b=malloc(20); sprintf(b,"%.6f",(yyvsp[0].fval));      (yyval.sval)=b; }
-#line 1675 "minicc.tab.c"
+  case 74: /* expr: FLOAT_NUM  */
+#line 404 "minicc.y"
+                   { char *b=malloc(20); sprintf(b,"%.6f",(yyvsp[0].fval));       (yyval.sval)=b; }
+#line 1836 "minicc.tab.c"
     break;
 
-  case 73: /* expr: CHAR_LITERAL  */
-#line 305 "minicc.y"
+  case 75: /* expr: CHAR_LITERAL  */
+#line 405 "minicc.y"
                    { char *b=malloc(8);  sprintf(b,"'%c'",(char)(yyvsp[0].ival)); (yyval.sval)=b; }
-#line 1681 "minicc.tab.c"
+#line 1842 "minicc.tab.c"
     break;
 
-  case 74: /* expr: STRING_LITERAL  */
-#line 306 "minicc.y"
+  case 76: /* expr: STRING_LITERAL  */
+#line 406 "minicc.y"
                      { (yyval.sval)=(yyvsp[0].sval); }
-#line 1687 "minicc.tab.c"
+#line 1848 "minicc.tab.c"
     break;
 
 
-#line 1691 "minicc.tab.c"
+#line 1852 "minicc.tab.c"
 
       default: break;
     }
@@ -1880,7 +2041,7 @@ yyreturnlab:
   return yyresult;
 }
 
-#line 309 "minicc.y"
+#line 409 "minicc.y"
 
 
 static char *new_temp(void)  { char *b=malloc(16); tac_new_temp (&taclist,b); return b; }
@@ -1900,8 +2061,8 @@ int main(int argc, char *argv[]) {
         if (!yyin) { perror("Cannot open file"); return 1; }
     }
 
-    printf("=== Mini C Compiler — Phase 2 ===\n");
-    printf("Running lexical + syntax analysis...\n");
+    printf("=== Mini C Compiler — Complete (All Phases) ===\n");
+    printf("Lexical + Syntax Analysis...\n");
 
     if (yyparse() != 0) { fprintf(stderr, "Parsing failed.\n"); return 1; }
 
@@ -1911,7 +2072,30 @@ int main(int argc, char *argv[]) {
     else
         printf("Semantic analysis passed — no errors.\n");
 
+    /* 1. Parse Tree */
+    pt_print(parse_tree_root);
+
+    /* 2. Symbol Table */
     sym_print(&symtab);
+
+    /* 3. Original TAC */
+    printf("\n--- BEFORE OPTIMIZATION ---");
     tac_print(&taclist);
+
+    /* 4. Optimize — make a copy first for comparison */
+    TACList original = taclist;
+    optimize(&taclist);
+
+    /* 5. Optimization report */
+    optimizer_print_comparison(&original, &taclist);
+
+    /* 6. Optimized TAC */
+    printf("--- AFTER OPTIMIZATION ---");
+    tac_print(&taclist);
+
+    /* 7. Target Code */
+    codegen(&taclist);
+
+    pt_free(parse_tree_root);
     return (sem_errors > 0) ? 2 : 0;
 }
